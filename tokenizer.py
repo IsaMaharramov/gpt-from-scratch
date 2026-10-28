@@ -39,8 +39,17 @@ def pick_best_pair(cnt):
 class BPETokenizer:
     def __init__(self):
         self.merges = []
+        self.vocab = {}
+        self.flag = False
+
+    def _build_vocab(self):
+        self.vocab = {i: bytes([i]) for i in range(256)}
+        for k, pair in enumerate(self.merges):
+            new_id = 256 + k
+            self.vocab[new_id] = self.vocab[pair[0]] + self.vocab[pair[1]]
 
     def train(self, text, vocab_size):
+        self.flag = False
         self.merges = []
 
         merge_num = vocab_size - 256
@@ -62,6 +71,18 @@ class BPETokenizer:
             ids = merge(ids, pair, new_id)
         return ids
 
+    def decode(self, ids):
+        if not self.flag:
+            self._build_vocab()
+            self.flag ^= 1
+
+        res = b""
+        for i in ids:
+            if i not in self.vocab:
+                raise ValueError(f"Unknown token id: {i}")
+            res += self.vocab[i]
+        return res.decode("utf-8")
+
 if __name__ == "__main__":
     tok = BPETokenizer()
     tok.train("aaabdaaabac", 259) # 256 + 3
@@ -69,3 +90,7 @@ if __name__ == "__main__":
     print(tok.encode("aaab"))
     print(tok.encode("aaabdaaabac"))
     print(tok.encode("hello"))
+    print(tok.decode([258]))
+    print(tok.decode([258, 100, 258, 97, 99]))
+    print(tok.decode(tok.encode("hello")))
+    print(tok.decode(tok.encode("ə ")))
