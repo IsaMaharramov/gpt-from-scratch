@@ -36,21 +36,27 @@ def pick_best_pair(cnt):
     
     return mn
 
+class BPETokenizer:
+    def __init__(self):
+        self.merges = []
+
+    def train(self, text, vocab_size):
+        self.merges = []
+
+        merge_num = vocab_size - 256
+        ids = list(text.encode("utf-8"))
+
+        for k in range(merge_num):
+            cnt = get_cnt_adj(ids)
+            best = pick_best_pair(cnt)
+            if best is None:
+                break
+            new_id = 256 + k
+            ids = merge(ids, best, new_id)
+            self.merges.append(best)
+
 
 if __name__ == "__main__":
-    ids = [1, 2, 3, 5, 10, 8, 9, 8, 2, 1, 9, 1, 2, 3]
-    merges = []
-    num_merges = 3
-
-    for k in range(num_merges):
-        cnt = get_cnt_adj(ids)
-        best = pick_best_pair(cnt)
-        if best is None:
-            break
-        new_id = 256 + k
-        ids = merge(ids, best, new_id)
-        merges.append(best)
-
-    print("merges:", merges)
-    print("ids:", ids)
-
+    tok = BPETokenizer()
+    tok.train("aaabdaaabac", 259) # 256 + 3
+    print(tok.merges)
