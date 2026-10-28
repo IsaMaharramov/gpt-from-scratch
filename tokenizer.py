@@ -55,8 +55,17 @@ class BPETokenizer:
             ids = merge(ids, best, new_id)
             self.merges.append(best)
 
+    def encode(self, text):
+        ids = list(text.encode("utf-8"))
+        for k, pair in enumerate(self.merges):
+            new_id = 256 + k
+            ids = merge(ids, pair, new_id)
+        return ids
 
 if __name__ == "__main__":
     tok = BPETokenizer()
     tok.train("aaabdaaabac", 259) # 256 + 3
     print(tok.merges)
+    print(tok.encode("aaab"))
+    print(tok.encode("aaabdaaabac"))
+    print(tok.encode("hello"))
