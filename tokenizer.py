@@ -1,3 +1,5 @@
+import json
+
 def get_cnt_adj(ids):
     res = {}
     for i in zip(ids, ids[1:]):
@@ -83,14 +85,26 @@ class BPETokenizer:
             res += self.vocab[i]
         return res.decode("utf-8")
 
+    def save(self, path):
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"merges" : self.merges}, f)
+
+    @classmethod
+    def load(cls, path):
+        tok = cls()
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            for i in data["merges"]:
+                tok.merges.append(tuple(i))
+        return tok
+
 if __name__ == "__main__":
     tok = BPETokenizer()
-    tok.train("aaabdaaabac", 259) # 256 + 3
-    print(tok.merges)
-    print(tok.encode("aaab"))
-    print(tok.encode("aaabdaaabac"))
-    print(tok.encode("hello"))
-    print(tok.decode([258]))
-    print(tok.decode([258, 100, 258, 97, 99]))
-    print(tok.decode(tok.encode("hello")))
-    print(tok.decode(tok.encode("ə ")))
+    tok.train("aaabdaaabac", 259)
+    tok.save("test_tok.json")
+
+    tok2 = BPETokenizer.load("test_tok.json")
+    print(tok2.merges)
+    print(tok2.encode("aaabdaaabac"))
+    print(tok2.decode(tok2.encode("ə ")))
+    print(tok.merges == tok2.merges)
