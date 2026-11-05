@@ -13,6 +13,7 @@ class GPTConfig:
     n_head: int = 4
     n_embd: int = 128
     dropout: float = 0.1
+    ablation: str = "none"
 
 
 class CausalSelfAttention(nn.Module):
@@ -34,7 +35,7 @@ class CausalSelfAttention(nn.Module):
             ),
         )
 
-    def forward(self, x):
+    def forward(self, x, layer_past=None):
         B, T, C = x.size()
 
         qkv = self.c_attn(x)
@@ -45,16 +46,30 @@ class CausalSelfAttention(nn.Module):
         q = q.view(B, T, self.n_head, self.head_size).transpose(1, 2)
         v = v.view(B, T, self.n_head, self.head_size).transpose(1, 2)
 
+        if layer_past is not None:
+            past_k, past_v = layer_past
+            k = torch.cat((past_k, k), dim=-2)
+            v = torch.cat((past_v, v), dim=-2)
+        present = (k, v)
+
+        total_T = k.size(-2)
         # Scores = QK^T / sqrt(d/H)
         att = (q @ k.transpose(-2, -1)) * (1.0 / math.sqrt(self.head_size))
-        att = att.masked_fill(self.bias[:, :, :T, :T] == 0, float("-inf"))
+
+        if layer_past is None:
+            att = att.masked_fill(self.bias[:, :, :T, :T] == 0, float("-inf"))
+        else:
+            # When using cache, q has length T (usually 1) corresponding to the last T positions of total_T
+            mask = self.bias[:, :, total_T - T : total_T, :total_T]
+            att = att.masked_fill(mask == 0, float("-inf"))
+
         att = F.softmax(att, dim=-1)
         att = self.attn_dropout(att)
 
         y = att @ v
         y = y.transpose(1, 2).contiguous().view(B, T, C)
         y = self.c_proj(y)
-        return y
+        return y, present
 
 
 class MLP(nn.Module):
@@ -79,12 +94,20 @@ class Block(nn.Module):
         self.attn = CausalSelfAttention(config)
         self.ln_2 = nn.LayerNorm(config.n_embd)
         self.mlp = MLP(config)
+        self.ablation = config.ablation
 
-    def forward(self, x):
-        # Pre-LN architecture
-        x = x + self.attn(self.ln_1(x))
-        x = x + self.mlp(self.ln_2(x))
-        return x
+    def forward(self, x, layer_past=None):
+        if self.ablation == "post_ln":
+            # A2 Ablation: Post-LN: x = LN(x + Attn(x)), x = LN(x + MLP(x))
+            attn_out, present = self.attn(x, layer_past=layer_past)
+            x = self.ln_1(x + attn_out)
+            x = self.ln_2(x + self.mlp(x))
+        else:
+            # Standard Pre-LN: x = x + Attn(LN1(x)), x = x + MLP(LN2(x))
+            attn_out, present = self.attn(self.ln_1(x), layer_past=layer_past)
+            x = x + attn_out
+            x = x + self.mlp(self.ln_2(x))
+        return x, present
 
 
 class GPT(nn.Module):
@@ -103,7 +126,6 @@ class GPT(nn.Module):
         )
 
         self.lm_head = nn.Linear(config.n_embd, config.vocab_size, bias=False)
-
         self.lm_head.weight = self.transformer.wte.weight
 
         self.apply(self._init_weights)
@@ -128,28 +150,40 @@ class GPT(nn.Module):
     def num_params(self) -> int:
         return sum(p.numel() for p in set(self.parameters()))
 
-    def forward(self, idx, targets=None):
+    def forward(self, idx, targets=None, kv_cache=None):
         device = idx.device
         b, t = idx.size()
-        assert t <= self.config.block_size, f"Cannot forward sequence of length {t}, block size is {self.config.block_size}"
 
-        pos = torch.arange(0, t, dtype=torch.long, device=device)
+        past_length = 0 if kv_cache is None or kv_cache[0] is None else kv_cache[0][0].size(-2)
+        assert past_length + t <= self.config.block_size, (
+            f"Cannot forward sequence of length {past_length + t}, block size is {self.config.block_size}"
+        )
+
+        pos = torch.arange(past_length, past_length + t, dtype=torch.long, device=device)
 
         tok_emb = self.transformer.wte(idx)
-        pos_emb = self.transformer.wpe(pos)
+        if self.config.ablation == "no_pos_emb":
+            x = self.transformer.drop(tok_emb)
+        else:
+            pos_emb = self.transformer.wpe(pos)
+            x = self.transformer.drop(tok_emb + pos_emb)
 
-        x = self.transformer.drop(tok_emb + pos_emb)
-        for block in self.transformer.h:
-            x = block(x)
+        new_kv_cache = []
+        for i, block in enumerate(self.transformer.h):
+            layer_past = kv_cache[i] if kv_cache is not None else None
+            x, present = block(x, layer_past=layer_past)
+            new_kv_cache.append(present)
+
         x = self.transformer.ln_f(x)
+        logits = self.lm_head(x)
 
         if targets is not None:
-            logits = self.lm_head(x)
             loss = F.cross_entropy(logits.view(-1, logits.size(-1)), targets.view(-1))
         else:
-            logits = self.lm_head(x)
             loss = None
 
+        if kv_cache is not None:
+            return logits, loss, new_kv_cache
         return logits, loss
 
 
