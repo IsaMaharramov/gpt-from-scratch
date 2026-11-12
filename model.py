@@ -178,7 +178,7 @@ class GPT(nn.Module):
         logits = self.lm_head(x)
 
         if targets is not None:
-            loss = F.cross_entropy(logits.view(-1, logits.size(-1)), targets.view(-1))
+            loss = F.cross_entropy(logits.reshape(-1, logits.size(-1)), targets.reshape(-1))
         else:
             loss = None
 
