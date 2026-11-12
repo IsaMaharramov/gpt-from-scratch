@@ -66,5 +66,5 @@ def main():
     print(f"Logged to {csv_file}")
 
 
-if __name__ == "__main__": #https://gemini.google.com/app/cf4db35b34a8f1f7
+if __name__ == "__main__":
     main()
