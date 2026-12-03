@@ -1,232 +1,219 @@
+import argparse
+import csv
+import json
+import math
 import os
 import time
-import math
-import json
-import argparse
-import numpy as np
-import pandas as pd
+from dataclasses import asdict
+
 import torch
 
+from model import GPT, GPTConfig
 from tokenizer import BPETokenizer
-from model import GPTConfig, GPT
+
+DATA_PATH = "data/input.txt"
+TOKENIZER_PATH = "tokenizer.json"
+TRAIN_IDS_PATH = "data/train_ids.pt"
+VAL_IDS_PATH = "data/val_ids.pt"
+RUNS_PATH = "runs.csv"
+LOG_COLUMNS = ["step", "train_loss", "val_loss", "lr", "tokens_seen"]
+RUN_COLUMNS = [
+    "run_id", "n_layer", "n_head", "n_embd", "block_size", "max_lr", "max_steps", "ablation",
+    "params", "best_val_loss", "final_train_loss", "tokens_per_sec", "wall_time_min",
+]
+DEFAULTS = {
+    "n_layer": 4, "n_head": 4, "n_embd": 128, "block_size": 128, "dropout": 0.1,
+    "batch_size": 32, "max_steps": 3000, "max_lr": 1e-3, "warmup_steps": 200,
+    "eval_interval": 100, "eval_batches": 50, "grad_clip": 1.0, "seed": 42, "ablation": "none",
+}
 
 
-def get_cached_tokens(data_path: str = "data/input.txt", tok_path: str = "tokenizer.json"):
-    train_cache = "data/train_ids.pt"
-    val_cache = "data/val_ids.pt"
+def split_text(text: str) -> tuple[str, str]:
+    cut = int(0.9 * len(text))
+    return text[:cut], text[cut:]
 
-    if os.path.exists(train_cache) and os.path.exists(val_cache):
-        train_ids = torch.load(train_cache, weights_only=True)
-        val_ids = torch.load(val_cache, weights_only=True)
-        return train_ids, val_ids
 
-    print("Caching tokenized train and validation splits to disk...")
-    with open(data_path, "r", encoding="utf-8") as f:
-        full_text = f.read()
+def vocab_size() -> int:
+    return 256 + len(BPETokenizer.load(TOKENIZER_PATH).merges)
 
-    split_idx = int(0.9 * len(full_text))
-    train_text = full_text[:split_idx]
-    val_text = full_text[split_idx:]
 
-    tok = BPETokenizer.load(tok_path)
-    train_ids = torch.tensor(tok.encode(train_text), dtype=torch.long)
-    val_ids = torch.tensor(tok.encode(val_text), dtype=torch.long)
-
-    os.makedirs("data", exist_ok=True)
-    torch.save(train_ids, train_cache)
-    torch.save(val_ids, val_cache)
+def load_token_ids() -> tuple[torch.Tensor, torch.Tensor]:
+    if os.path.exists(TRAIN_IDS_PATH) and os.path.exists(VAL_IDS_PATH):
+        return torch.load(TRAIN_IDS_PATH, weights_only=True), torch.load(VAL_IDS_PATH, weights_only=True)
+    with open(DATA_PATH, encoding="utf-8") as f:
+        train_text, val_text = split_text(f.read())
+    tokenizer = BPETokenizer.load(TOKENIZER_PATH)
+    train_ids = torch.tensor(tokenizer.encode(train_text), dtype=torch.long)
+    val_ids = torch.tensor(tokenizer.encode(val_text), dtype=torch.long)
+    os.makedirs(os.path.dirname(TRAIN_IDS_PATH), exist_ok=True)
+    torch.save(train_ids, TRAIN_IDS_PATH)
+    torch.save(val_ids, VAL_IDS_PATH)
     return train_ids, val_ids
 
 
-def get_batch(data: torch.Tensor, block_size: int, batch_size: int, generator: torch.Generator, device: torch.device):
-    ix = torch.randint(0, len(data) - block_size, (batch_size,), generator=generator)
-    x = torch.stack([data[i : i + block_size] for i in ix])
-    y = torch.stack([data[i + 1 : i + 1 + block_size] for i in ix])
-    return x.to(device), y.to(device)
+def sample_batch(ids, block_size, batch_size, generator, device):
+    starts = torch.randint(len(ids) - block_size, (batch_size, 1), generator=generator)
+    window = ids[starts + torch.arange(block_size + 1)]
+    return window[:, :-1].to(device), window[:, 1:].to(device)
 
 
-def get_lr(step: int, warmup_steps: int, max_steps: int, max_lr: float) -> float:
+def lr_at(step: int, max_lr: float, warmup_steps: int, max_steps: int) -> float:
+    if step < warmup_steps:
+        return max_lr * step / warmup_steps
     min_lr = 0.1 * max_lr
-    if warmup_steps > 0 and step < warmup_steps:
-        return max_lr * (step + 1) / warmup_steps
-    if step >= max_steps:
-        return min_lr
-    decay_ratio = (step - warmup_steps) / max(1, (max_steps - warmup_steps))
-    coeff = 0.5 * (1.0 + math.cos(math.pi * decay_ratio))
-    return min_lr + coeff * (max_lr - min_lr)
+    progress = (step - warmup_steps) / max(1, max_steps - warmup_steps)
+    return min_lr + (max_lr - min_lr) * (1 + math.cos(math.pi * progress)) / 2
 
 
-@torch.no_grad()
-def estimate_val_loss(
-    model: GPT, val_ids: torch.Tensor, block_size: int, batch_size: int, seed: int, device: torch.device, eval_batches: int = 50
-) -> float:
+def build_optimizer(model: GPT, max_lr: float) -> torch.optim.AdamW:
+    decay, no_decay = [], []
+    for p in model.parameters():
+        if p.ndim >= 2:
+            decay.append(p)
+        else:
+            no_decay.append(p)
+    groups = [{"params": decay, "weight_decay": 0.1}, {"params": no_decay, "weight_decay": 0.0}]
+    return torch.optim.AdamW(groups, lr=max_lr, betas=(0.9, 0.95))
+
+
+def clip_gradients(params: list[torch.Tensor], max_norm: float) -> float:
+    grads = [p.grad for p in params if p.grad is not None]
+    norm = torch.sqrt(sum((g * g).sum() for g in grads))
+    scale = (max_norm / (norm + 1e-6)).clamp(max=1.0)
+    for g in grads:
+        g.mul_(scale)
+    return norm.item()
+
+
+def estimate_val_loss(model, val_ids, cfg, generator, device) -> float:
     model.eval()
-    val_gen = torch.Generator()
-    val_gen.manual_seed(seed + 10000)
-    losses = torch.zeros(eval_batches)
-    for k in range(eval_batches):
-        X, Y = get_batch(val_ids, block_size, batch_size, val_gen, device)
-        _, loss = model(X, Y)
-        losses[k] = loss.item()
+    total = 0.0
+    with torch.no_grad():
+        for _ in range(cfg["eval_batches"]):
+            x, y = sample_batch(val_ids, cfg["block_size"], cfg["batch_size"], generator, device)
+            total += model(x, y)[1].item()
     model.train()
-    return losses.mean().item()
+    return total / cfg["eval_batches"]
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--config", type=str, required=True, help="Path to JSON config file")
-    args = parser.parse_args()
+def write_csv(path: str, columns: list[str], rows: list[dict]) -> None:
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=columns)
+        writer.writeheader()
+        writer.writerows(rows)
 
-    with open(args.config, "r", encoding="utf-8") as f:
-        cfg = json.load(f)
 
+def append_csv(path: str, columns: list[str], row: dict) -> None:
+    with open(path, "a", newline="", encoding="utf-8") as f:
+        csv.DictWriter(f, fieldnames=columns).writerow(row)
+
+
+def save_run_row(row: dict) -> None:
+    rows = []
+    if os.path.exists(RUNS_PATH):
+        with open(RUNS_PATH, newline="", encoding="utf-8") as f:
+            rows = [r for r in csv.DictReader(f) if r["run_id"] != row["run_id"]]
+    rows.append(row)
+    write_csv(RUNS_PATH, RUN_COLUMNS, rows)
+
+
+def train(cfg: dict) -> None:
     run_id = cfg["run_id"]
-    n_layer = cfg["n_layer"]
-    n_head = cfg["n_head"]
-    n_embd = cfg["n_embd"]
-    block_size = cfg["block_size"]
-    dropout = cfg.get("dropout", 0.1)
-    batch_size = cfg.get("batch_size", 32)
-    max_steps = cfg["max_steps"]
-    max_lr = cfg["max_lr"]
-    warmup_steps = cfg.get("warmup_steps", 200)
-    eval_interval = cfg.get("eval_interval", 100)
-    seed = cfg.get("seed", 42)
-    ablation = cfg.get("ablation", "none")
+    torch.manual_seed(cfg["seed"])
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    train_ids, val_ids = load_token_ids()
 
-    torch.manual_seed(seed)
-    np.random.seed(seed)
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed_all(seed)
-
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"Starting run '{run_id}' on device: {device} | ablation: {ablation}")
-
-    train_ids, val_ids = get_cached_tokens()
-
-    gpt_conf = GPTConfig(
-        vocab_size=1024,
-        block_size=block_size,
-        n_layer=n_layer,
-        n_head=n_head,
-        n_embd=n_embd,
-        dropout=dropout,
-        ablation=ablation,
+    config = GPTConfig(
+        vocab_size=vocab_size(), block_size=cfg["block_size"], n_layer=cfg["n_layer"],
+        n_head=cfg["n_head"], n_embd=cfg["n_embd"], dropout=cfg["dropout"], ablation=cfg["ablation"],
     )
-    model = GPT(gpt_conf).to(device)
-    num_params = model.num_params()
-    print(f"Model parameters: {num_params:,}")
-
-    # AdamW with weight decay 0.1 ONLY on parameters with >= 2 dimensions
-    unique_params = list(dict.fromkeys(model.parameters()))
-    decay_params = [p for p in unique_params if p.requires_grad and p.dim() >= 2]
-    nodecay_params = [p for p in unique_params if p.requires_grad and p.dim() < 2]
-    optim_groups = [
-        {"params": decay_params, "weight_decay": 0.1},
-        {"params": nodecay_params, "weight_decay": 0.0},
-    ]
-    optimizer = torch.optim.AdamW(optim_groups, lr=max_lr, betas=(0.9, 0.95))
+    model = GPT(config).to(device)
+    params = list(model.parameters())
+    optimizer = build_optimizer(model, cfg["max_lr"])
+    train_gen = torch.Generator().manual_seed(cfg["seed"])
+    val_gen = torch.Generator().manual_seed(cfg["seed"] + 1)
+    print(f"run {run_id} on {device}: {model.num_params()} parameters, ablation {cfg['ablation']}", flush=True)
 
     os.makedirs("logs", exist_ok=True)
     os.makedirs("checkpoints", exist_ok=True)
     log_path = os.path.join("logs", f"{run_id}.csv")
+    write_csv(log_path, LOG_COLUMNS, [])
 
-    train_gen = torch.Generator()
-    train_gen.manual_seed(seed)
-
-    log_rows = []
+    tokens_per_step = cfg["batch_size"] * cfg["block_size"]
     best_val_loss = float("inf")
-    final_train_loss = float("nan")
-    tokens_seen = 0
-    t0 = time.time()
+    train_loss = float("nan")
+    recent_losses = []
+    recent_norms = []
+    train_seconds = 0.0
+    started = time.time()
 
     model.train()
-    for step in range(1, max_steps + 1):
-        lr = get_lr(step - 1, warmup_steps, max_steps, max_lr)
-        for param_group in optimizer.param_groups:
-            param_group["lr"] = lr
-
-        X, Y = get_batch(train_ids, block_size, batch_size, train_gen, device)
-        _, loss = model(X, Y)
-
-        optimizer.zero_grad(set_to_none=True)
+    for step in range(1, cfg["max_steps"] + 1):
+        step_started = time.time()
+        lr = lr_at(step, cfg["max_lr"], cfg["warmup_steps"], cfg["max_steps"])
+        for group in optimizer.param_groups:
+            group["lr"] = lr
+        x, y = sample_batch(train_ids, cfg["block_size"], cfg["batch_size"], train_gen, device)
+        _, loss = model(x, y)
+        optimizer.zero_grad()
         loss.backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        recent_norms.append(clip_gradients(params, cfg["grad_clip"]))
         optimizer.step()
+        recent_losses.append(loss.item())
+        train_seconds += time.time() - step_started
 
-        tokens_seen += batch_size * block_size
-        final_train_loss = loss.item()
-
-        if step % eval_interval == 0 or step == max_steps:
-            val_loss = estimate_val_loss(model, val_ids, block_size, batch_size, seed + step, device)
-            elapsed = time.time() - t0
+        if step % cfg["eval_interval"] == 0 or step == cfg["max_steps"]:
+            train_loss = sum(recent_losses) / len(recent_losses)
+            val_loss = estimate_val_loss(model, val_ids, cfg, val_gen, device)
+            row = {
+                "step": step,
+                "train_loss": round(train_loss, 4),
+                "val_loss": round(val_loss, 4),
+                "lr": round(lr, 8),
+                "tokens_seen": step * tokens_per_step,
+            }
+            append_csv(log_path, LOG_COLUMNS, row)
+            clipped = sum(n > cfg["grad_clip"] for n in recent_norms)
             print(
-                f"Step {step:4d}/{max_steps} | train_loss: {final_train_loss:.4f} | "
-                f"val_loss: {val_loss:.4f} | lr: {lr:.6f} | tokens: {tokens_seen} | time: {elapsed:.1f}s"
+                f"{run_id} step {step}/{cfg['max_steps']} train {train_loss:.4f} val {val_loss:.4f} "
+                f"lr {lr:.2e} grad_norm max {max(recent_norms):.2f} clipped {clipped}/{len(recent_norms)} "
+                f"{time.time() - started:.0f}s",
+                flush=True,
             )
-
-            log_rows.append(
-                {
-                    "step": step,
-                    "train_loss": round(final_train_loss, 4),
-                    "val_loss": round(val_loss, 4),
-                    "lr": round(lr, 6),
-                    "tokens_seen": tokens_seen,
-                }
-            )
-            pd.DataFrame(log_rows).to_csv(
-                log_path, index=False, columns=["step", "train_loss", "val_loss", "lr", "tokens_seen"]
-            )
-
+            recent_losses, recent_norms = [], []
             if val_loss < best_val_loss:
                 best_val_loss = val_loss
-                ckpt_path = os.path.join("checkpoints", f"{run_id}_best.pt")
                 torch.save(
-                    {
-                        "model_state_dict": model.state_dict(),
-                        "config": cfg,
-                        "step": step,
-                        "best_val_loss": best_val_loss,
-                    },
-                    ckpt_path,
+                    {"model": model.state_dict(), "gpt_config": asdict(config), "run_config": cfg,
+                     "step": step, "val_loss": val_loss},
+                    os.path.join("checkpoints", f"{run_id}.pt"),
                 )
 
-    total_time_sec = time.time() - t0
-    wall_time_min = total_time_sec / 60.0
-    tokens_per_sec = tokens_seen / max(total_time_sec, 1e-6)
-
-    runs_csv = "runs.csv"
-    columns = [
-        "run_id", "n_layer", "n_head", "n_embd", "block_size",
-        "max_lr", "max_steps", "ablation", "params",
-        "best_val_loss", "final_train_loss", "tokens_per_sec", "wall_time_min"
-    ]
-    run_row = {
+    save_run_row({
         "run_id": run_id,
-        "n_layer": n_layer,
-        "n_head": n_head,
-        "n_embd": n_embd,
-        "block_size": block_size,
-        "max_lr": max_lr,
-        "max_steps": max_steps,
-        "ablation": ablation,
-        "params": num_params,
+        "n_layer": cfg["n_layer"],
+        "n_head": cfg["n_head"],
+        "n_embd": cfg["n_embd"],
+        "block_size": cfg["block_size"],
+        "max_lr": cfg["max_lr"],
+        "max_steps": cfg["max_steps"],
+        "ablation": cfg["ablation"],
+        "params": model.num_params(),
         "best_val_loss": round(best_val_loss, 4),
-        "final_train_loss": round(final_train_loss, 4),
-        "tokens_per_sec": round(tokens_per_sec, 1),
-        "wall_time_min": round(wall_time_min, 2),
-    }
+        "final_train_loss": round(train_loss, 4),
+        "tokens_per_sec": round(cfg["max_steps"] * tokens_per_step / train_seconds),
+        "wall_time_min": round((time.time() - started) / 60, 2),
+    })
+    print(f"run {run_id} done: best val {best_val_loss:.4f}", flush=True)
 
-    if not os.path.exists(runs_csv):
-        df = pd.DataFrame([run_row])
-        df.to_csv(runs_csv, index=False, columns=columns)
-    else:
-        df = pd.read_csv(runs_csv)
-        df = df[df["run_id"] != run_id]
-        df = pd.concat([df, pd.DataFrame([run_row])], ignore_index=True)
-        df.to_csv(runs_csv, index=False, columns=columns)
 
-    print(f"Finished run '{run_id}'. Best val_loss: {best_val_loss:.4f} | Logged to {runs_csv} and {log_path}")
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--config", required=True)
+    args = parser.parse_args()
+    with open(args.config, encoding="utf-8") as f:
+        cfg = {**DEFAULTS, **json.load(f)}
+    train(cfg)
 
 
 if __name__ == "__main__":
