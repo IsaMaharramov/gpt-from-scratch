@@ -1,0 +1,40 @@
+=== sample 1 | run L | temperature 0.8 | seed 1 | 120 new tokens ===
+
+Profane a lord.
+
+DUKE VINCENTIO:
+I would a made your thing-disposition
+Father's for my father and your fortune's able, good lone.
+Cudio: no more, sweet sir; for I hope arin
+full of your acontent? But come you match on you, sir;
+Pray you, sir, a word of your doction of them incent;
+which is not clock'd, well have so gro
+
+=== sample 2 | run L | temperature 0.8 | seed 2 | 120 new tokens ===
+
+Of 'respect witches and ne'er she did be.
+
+MENENIUS:
+You'ld go; no great to, if he can impose
+With our seen from his house, how for you
+Your reported by his fortunes of him, his children
+known how my life is so much made wounded.
+
+LEONTES:
+You have struck on him for little fool.
+
+VOLUMNIA:
+
+
+=== sample 3 | run L | temperature 0.8 | seed 3 | 120 new tokens ===
+
+Before I alizen so young as follow'd,
+For you do not mercy a traitor, ask again:
+Be it thee, but with tune conductions,
+Believe it by, thus I am already.
+
+CORIOLANUS:
+I will speak no fault is but at wear!
+Beseech you, too much asenate, answer'd:
+Call me, is your friendly welcome: dri
+
