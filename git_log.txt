@@ -1,0 +1,284 @@
+commit feadef078840c9172a4f68dab92dc3e2875d1b8d
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-12-05 20:12:29 +0400
+
+    docs: add disclosure statement
+
+ ai_disclosure.md | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+commit 7da8eb0d3c333ad8aa29006400b7a98381779209
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-12-03 13:33:56 +0400
+
+    docs(report): add the HW1 report
+
+ report.pdf | Bin 0 -> 584200 bytes
+ 1 file changed, 0 insertions(+), 0 deletions(-)
+
+commit 579b9c280746208366c3dd87344348533893d9af
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-12-03 13:29:18 +0400
+
+    feat(generate): add three 120-token samples from L at temperature 0.8
+
+ samples.txt | 40 ++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 40 insertions(+)
+
+commit 37fc66c3edff93c69a381a6d8e189505a7b71ad0
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-12-03 13:29:11 +0400
+
+    chore(experiments): rerun bigram, S, M, L and A1-A5 with the rewritten code
+
+ logs/A1.csv | 60 ++++++++++++++++++++++++++++++------------------------------
+ logs/A2.csv | 60 ++++++++++++++++++++++++++++++------------------------------
+ logs/A3.csv | 60 ++++++++++++++++++++++++++++++------------------------------
+ logs/A4.csv | 60 ++++++++++++++++++++++++++++++------------------------------
+ logs/A5.csv | 60 ++++++++++++++++++++++++++++++------------------------------
+ logs/L.csv  | 60 ++++++++++++++++++++++++++++++------------------------------
+ logs/M.csv  | 60 ++++++++++++++++++++++++++++++------------------------------
+ logs/S.csv  | 60 ++++++++++++++++++++++++++++++------------------------------
+ runs.csv    | 18 +++++++++---------
+ 9 files changed, 249 insertions(+), 249 deletions(-)
+
+commit d88b7a3543a97c24bfd64627a800317fcc75aecd
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-12-03 10:45:44 +0400
+
+    fix(generate): top-p kept one extra token when cumulative probability hit p exactly
+    
+    Sampling helpers split into top-k, top-p and next-token functions; seeded sampling uses a local generator; adds --benchmark and --samples.
+
+ generate.py | 199 +++++++++++++++++++++++++++++++++---------------------------
+ 1 file changed, 108 insertions(+), 91 deletions(-)
+
+commit 16e48a07a7881e28827b961d9e6db91eddf91c32
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-12-03 10:45:40 +0400
+
+    refactor(train): csv logging, hand-written gradient clipping, interval-mean train loss
+    
+    runs.csv keeps integer columns as integers; bigram reuses the cached ids and also reports its train loss.
+
+ bigram.py |  82 ++++-----------
+ train.py  | 357 ++++++++++++++++++++++++++++++--------------------------------
+ 2 files changed, 195 insertions(+), 244 deletions(-)
+
+commit 643df79f983932d2195fd3de7262bb25eb9e344b
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-12-03 10:45:26 +0400
+
+    refactor(model): rebuild GPT around a KVCache class and a per-call causal mask
+    
+    A1 no longer creates an unused position embedding, so its parameter count is 919808.
+
+ model.py | 282 ++++++++++++++++++++++++++-------------------------------------
+ 1 file changed, 114 insertions(+), 168 deletions(-)
+
+commit a2f70e3f4fb0b61e5816a64428def0b0660b9835
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-12-03 10:45:21 +0400
+
+    chore(experiments): record first round of runs S, M, L and A1-A5
+
+ logs/A1.csv | 31 +++++++++++++++++++++++++++++++
+ logs/A2.csv | 31 +++++++++++++++++++++++++++++++
+ logs/A3.csv | 31 +++++++++++++++++++++++++++++++
+ logs/A4.csv | 31 +++++++++++++++++++++++++++++++
+ logs/A5.csv | 31 +++++++++++++++++++++++++++++++
+ logs/L.csv  | 31 +++++++++++++++++++++++++++++++
+ logs/M.csv  | 31 +++++++++++++++++++++++++++++++
+ logs/S.csv  | 31 +++++++++++++++++++++++++++++++
+ runs.csv    |  8 ++++++++
+ 9 files changed, 256 insertions(+)
+
+commit aa5beea7458258bc3f7d2ea5ee5a8e8b5ad5c084
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-11-12 14:07:37 +0400
+
+    feat(experiments): add configs for S, L and ablations A1-A5
+
+ bigram.py       |  2 +-
+ configs/A1.json | 15 +++++++++++++++
+ configs/A2.json | 15 +++++++++++++++
+ configs/A3.json | 15 +++++++++++++++
+ configs/A4.json | 15 +++++++++++++++
+ configs/A5.json | 15 +++++++++++++++
+ configs/L.json  | 15 +++++++++++++++
+ configs/S.json  | 15 +++++++++++++++
+ 8 files changed, 106 insertions(+), 1 deletion(-)
+
+commit 578cb916295f3c787a75fe31e70de0baac7dcec3
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-11-12 14:07:36 +0400
+
+    feat(generate): add KV-cache generation with top-k and top-p sampling
+
+ generate.py | 108 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 108 insertions(+)
+
+commit b1cb0ac88ad5b81f1fbcfbb362680a6d1edcb9ee
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-11-12 14:07:36 +0400
+
+    fix(model): use reshape instead of view for cross-entropy inputs
+
+ model.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+commit 65198e55a6eb78e1f40eec2da8c886b2f35dcef5
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-11-05 11:06:42 +0400
+
+    feat(train): implement GPT training pipeline and reference config M
+    
+    - cache tokenized train and val splits to disk for fast loading
+    
+    - configure AdamW with selective 2D weight decay and cosine LR schedule
+    
+    - add global gradient norm clipping (1.0) and best checkpoint saving
+    
+    - log evaluation metrics to logs/<run_id>.csv and summary to runs.csv
+
+ configs/M.json |  15 ++++
+ train.py       | 233 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 248 insertions(+)
+
+commit dfe285ad0acf47aff9697829c7f6c071b8a01822
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-11-05 10:03:35 +0400
+
+    feat(model): add KV cache support and ablation modes to GPT
+    
+    - support incremental key-value caching in CausalSelfAttention
+    
+    - add post_ln and no_pos_emb ablation switches for Part E experiments
+    
+    - preserve exact Part B forward signature and parameter count
+
+ model.py | 72 +++++++++++++++++++++++++++++++++++++++++++++++-----------------
+ 1 file changed, 53 insertions(+), 19 deletions(-)
+
+commit 5c5737851659489b579279ee0db6e8f0c1621140
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-11-05 10:03:35 +0400
+
+    feat(baseline): implement count-based add-one smoothing bigram model
+    
+    - compute transition probabilities using vectorized scatter_add
+    
+    - evaluate validation loss in nats per token (4.9261)
+    
+    - initialize runs.csv and log bigram baseline entry
+
+ bigram.py | 70 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ runs.csv  |  2 ++
+ 2 files changed, 72 insertions(+)
+
+commit da2058934d082ef6cfbd5dec9d57dc4445df7599
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-11-05 04:27:00 +0400
+
+    feat(model): implement decoder-only GPT transformer architecture
+    
+    - add GPTConfig and Block with causal self-attention
+    
+    - ensure strict parameter tying and PyTorch init specifications
+    
+    - verify causal masking and parameter count formula (936,192)
+
+ model.py | 174 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 174 insertions(+)
+
+commit 22feef75ff100c26fca7e1812cac961d48454522
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-11-05 04:03:28 +0400
+
+    feat(tokenizer): implement byte-level BPE tokenizer and training script
+    
+    - initialize base vocab immediately to remove state toggles
+    
+    - add exact type signatures and robust UTF-8 error handling
+    
+    - train on 90% character split with vocab_size=1024
+    
+    - generate tokenizer.json for downstream model training
+
+ test_tok.json  |   1 -
+ tokenizer.json |   1 +
+ tokenizer.py   | 120 ++++++++++++++++++++++++++++++++-------------------------
+ 3 files changed, 69 insertions(+), 53 deletions(-)
+
+commit 22ddf28ab6c8ce311674cce4a90b846265029540
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-10-29 18:56:40 +0400
+
+    feat(tokenizer): add save and load as JSON
+
+ test_tok.json |  1 +
+ tokenizer.py  | 32 +++++++++++++++++++++++---------
+ 2 files changed, 24 insertions(+), 9 deletions(-)
+
+commit 2687b5d3437d58298db80c249a7e383e0905eab7
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-10-29 02:50:39 +0400
+
+    feat(tokenizer): add decode via vocab lookup
+
+ tokenizer.py | 27 ++++++++++++++++++++++++++-
+ 1 file changed, 26 insertions(+), 1 deletion(-)
+
+commit 11ddc521ed5adf3a7d5cdbf4d452c1021304b680
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-10-29 01:15:13 +0400
+
+    feat(tokenizer): add encode applying merges in learned order
+
+ tokenizer.py | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+commit 67cddaa86abbd25419a8640f6c48f4965982b762
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-10-28 14:10:11 +0400
+
+    feat(tokenizer): add BPETokenizer.train with merge loop
+
+ tokenizer.py | 38 ++++++++++++++++++++++----------------
+ 1 file changed, 22 insertions(+), 16 deletions(-)
+
+commit 0ba04867e165a4a47af7aa970658dcaa51b46caf
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-10-28 13:39:20 +0400
+
+    Refactor tokenizer into helpers, handle empty pairs
+
+ tokenizer.py | 65 +++++++++++++++++++++++++++++++-----------------------------
+ 1 file changed, 34 insertions(+), 31 deletions(-)
+
+commit 0d8bb823d21e6dae69987f40e9a2b524b0230ae5
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-10-28 12:39:29 +0400
+
+    refactor(tokenizer): first version merge()
+
+ tokenizer.py | 47 ++++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 46 insertions(+), 1 deletion(-)
+
+commit 7dee260f7a495ac102d864982cfbc0ea2d321084
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-10-28 10:51:29 +0400
+
+    Add pair counting helper
+
+ tokenizer.py | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+commit c6947a5fda2cced2d37f40bf45ac3082ced2cc1c
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-10-27 15:25:08 +0400
+
+    Initial setup: folders and .gitignore
+
+ .gitignore | 3 +++
+ 1 file changed, 3 insertions(+)
