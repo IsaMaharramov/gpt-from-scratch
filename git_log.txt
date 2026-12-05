@@ -1,3 +1,22 @@
+commit f898fdc1c31fa856b61c02277e40419e8d662482
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-12-05 21:02:29 +0400
+
+    docs(report): drop speed-check numbers that are not in runs.csv
+
+ git_log.txt | 284 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ report.pdf  | Bin 584200 -> 573835 bytes
+ 2 files changed, 284 insertions(+)
+
+commit 6a370b9af93dcdd1523efeaeb80872863608d0e5
+Author: Isa Maharramov <isa123meherremov@gmail.com>
+Date:   2026-12-05 20:56:40 +0400
+
+    docs(disclosure): use one allowed label per part
+
+ ai_disclosure.md | 12 ++++++------
+ 1 file changed, 6 insertions(+), 6 deletions(-)
+
 commit feadef078840c9172a4f68dab92dc3e2875d1b8d
 Author: Isa Maharramov <isa123meherremov@gmail.com>
 Date:   2026-12-05 20:12:29 +0400
